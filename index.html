@@ -90,9 +90,37 @@
             padding: 6px 12px; border-radius: 4px; font-size: 0.8rem; font-weight: bold;
             color: #ff5722; border-left: 3px solid #ff5722; pointer-events: none; z-index: 5;
         }
+
+        /* Estilos del botón de Pantalla Completa */
+        #btn-fullscreen {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 42px;
+            height: 42px;
+            background: rgba(24, 24, 24, 0.9);
+            color: #ff5722;
+            border: 1px solid #333;
+            border-radius: 6px;
+            font-size: 1.4rem;
+            cursor: pointer;
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s ease;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.5);
+        }
+        #btn-fullscreen:hover {
+            background: #ff5722;
+            color: #ffffff;
+            transform: scale(1.05);
+        }
     </style>
 </head>
 <body>
+
+    <button id="btn-fullscreen" title="Alternar Pantalla Completa">⛶</button>
 
     <div id="panel-controles">
         <h2>TENTE Multi-Step Studio</h2>
@@ -217,7 +245,6 @@
             
             document.getElementById('btn-exportar').addEventListener('click', exportarAObjBlender);
             
-            // Reparación del deslizador de resolución: Cambia el texto en pantalla y refresca el render
             const selectorRes = document.getElementById('selector-resolucion');
             selectorRes.addEventListener('input', function(e) {
                 document.getElementById('val-resolucion').innerText = e.target.value + " bloques de ancho";
@@ -227,6 +254,29 @@
             document.getElementById('input-bloque2x2').addEventListener('change', cargarBloque2x2Manual);
             document.getElementById('input-bloque1x1').addEventListener('change', cargarBloque1x1Manual);
             document.getElementById('input-placa1x1').addEventListener('change', cargarPlaca1x1Manual);
+
+            // Lógica de Pantalla Completa
+            const btnFullscreen = document.getElementById('btn-fullscreen');
+            
+            btnFullscreen.addEventListener('click', function() {
+                if (!document.fullscreenElement) {
+                    document.documentElement.requestFullscreen().catch(err => {
+                        console.warn(`No se pudo activar la pantalla completa: ${err.message}`);
+                    });
+                } else {
+                    if (document.exitFullscreen) {
+                        document.exitFullscreen();
+                    }
+                }
+            });
+
+            document.addEventListener('fullscreenchange', function() {
+                if (document.fullscreenElement) {
+                    btnFullscreen.innerHTML = '✖'; // Cruz para salir
+                } else {
+                    btnFullscreen.innerHTML = '⛶'; // Cuadrado para entrar
+                }
+            });
 
             bucleRenderizado();
         }
@@ -309,7 +359,6 @@
             document.getElementById('label-archivo').innerText = "¡MODELO BASE OK!";
             document.getElementById('label-archivo').style.backgroundColor = "#4caf50";
             
-            // Desbloqueo total de la escalera descendente: El usuario puede pulsar cualquiera de los tres botones
             document.getElementById('label-bloque2x2').classList.remove('bloqueado');
             document.getElementById('input-bloque2x2').disabled = false;
             document.getElementById('label-bloque1x1').classList.remove('bloqueado');
@@ -368,11 +417,9 @@
             lector.readAsText(file);
         }
 
-        // MOTOR REESTRUCTURADO EN CASCADA LIBRE: Se adapta dinámicamente a las piezas presentes
         function analizarVolumenYColorVoxel() {
             if (estaCalculando) return; 
             
-            // Limpieza visual de las mallas instanciadas
             [mallaInstanciada2x2G, mallaInstanciada1x1G, mallaInstanciadaPlacasG, mallaInstanciada2x2I, mallaInstanciada1x1I, mallaInstanciadaPlacasI].forEach(m => {
                 if (m) { let sc = (m === mallaInstanciada2x2G || m === mallaInstanciada1x1G || m === mallaInstanciadaPlacasG) ? escenaG : escenaI; sc.remove(m); m.dispose(); }
             });
@@ -381,7 +428,6 @@
             datosCapasEstructura = {}; piezasLogicasG = [];
 
             if (!mallaGeometriaUsuario) return;
-            // Necesitamos al menos un molde cargado para poder iniciar el proceso
             if (!geometryBloque2x2 && !geometryBloque1x1 && !geometryPlaca1x1) return;
 
             estaCalculando = true;
@@ -485,7 +531,6 @@
             }
 
             function finalizarEstructuraTente() {
-                // FASE A: Bloque 2x2x3 (Solo corre si se ha subido el bloque grande)
                 if (geometryBloque2x2) {
                     for (let cy = 0; cy <= totalCapasY - 2; cy += 3) { 
                         for (let cx = 0; cx < totalColumnasX - 1; cx += 2) { 
@@ -534,7 +579,6 @@
                     }
                 }
 
-                // FASE B: Bloque 1x1x3 (Se ejecuta con el sobrante o asume todo si te saltaste el paso anterior)
                 if (geometryBloque1x1) {
                     for (let cx = 0; cx < totalColumnasX; cx++) {
                         for (let cz = 0; cz < totalColumnasZ; cz++) {
@@ -572,7 +616,6 @@
                     }
                 }
 
-                // FASE C: Placas 1x1x1 (Asume todo si solo cargas esta pieza pequeña)
                 if (geometryPlaca1x1) {
                     for (let cy = 0; cy <= totalCapasY; cy++) {
                         for (let cx = 0; cx < totalColumnasX; cx++) {
@@ -632,7 +675,6 @@
                     mallaInstanciadaPlacasG.instanceMatrix.needsUpdate = true; escenaG.add(mallaInstanciadaPlacasG);
                 }
 
-                // DESBLOQUEO INMEDIATO DE DESCARGA: Si hay al menos una pieza en el mapa, se habilita la exportación
                 const totalPiezasCalculadas = bloques2x2ParaColocar.length + bloques1x1ParaColocar.length + placasParaColocar.length;
                 const btnExp = document.getElementById('btn-exportar');
                 
@@ -758,7 +800,6 @@
             }
         });
 
-        // FILTRO DE OCLUSIÓN ASÍNCRONO SEGURO: Puga las piezas invisibles internas al descargar
         function exportarAObjBlender() {
             if (estaCalculando) return;
             
