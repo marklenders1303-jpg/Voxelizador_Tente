@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voxelizador Engine - TENTE Multi-Pieza Secuencial</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+
+    <style>
+        body {
+            margin: 0; padding: 0; overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #121212; color: #ffffff;
+            display: flex;
+            user-select: none;
+        }
+        #panel-controles {
+            position: absolute; top: 0; left: 0; width: 340px; height: 100vh;
+            background: rgba(24, 24, 24, 0.98); box-shadow: 4px 0 15px rgba(0,0,0,0.6);
+            padding: 25px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; z-index: 20;
+            border-right: 1px solid #333; overflow-y: auto;
+        }
+        h2 { margin: 0; font-size: 1.3rem; color: #ff5722; border-bottom: 2px solid #222; padding-bottom: 12px; font-weight: 600; }
+        .seccion { display: flex; flex-direction: column; gap: 6px; }
+        label { font-size: 0.8rem; color: #eeeeee; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; }
+        
+        .btn-cargar {
+            background-color: #ff5722; color: white; padding: 10px; border: none; border-radius: 6px;
+            cursor: pointer; font-weight: bold; text-align: center; transition: all 0.2s ease;
+            box-shadow: 0 4px 6px rgba(255,87,34,0.2); font-size: 0.85rem;
+        }
+        .btn-cargar:hover { background-color: #ff7043; transform: translateY(-1px); }
+        
+        .btn-descargar {
+            background-color: #00adb5; color: white; padding: 10px; border: none; border-radius: 6px;
+            cursor: pointer; font-weight: bold; text-align: center; transition: all 0.2s ease;
+            box-shadow: 0 4px 6px rgba(0,173,181,0.2); font-size: 0.85rem;
+        }
+        .btn-descargar:hover { background-color: #00f5ff; color: #121212; transform: translateY(-1px); }
+        .btn-descargar.bloqueado { background-color: #222; color: #555; cursor: not-allowed; box-shadow: none; }
+        .btn-descargar.bloqueado:hover { background-color: #222; transform: none; color: #555;}
+
+        .btn-pieza { background-color: #393e46; color: #eee; margin-bottom: 2px; }
+        .btn-pieza.listo { background-color: #4caf50; color: white; box-shadow: 0 4px 6px rgba(76,175,80,0.2); }
+        .btn-pieza.bloqueado { background-color: #222; color: #555; cursor: not-allowed; box-shadow: none; }
+        .btn-pieza.bloqueado:hover { background-color: #222; transform: none; }
+        
+        input[type="file"] { display: none; }
+        input[type="range"] {
+            width: 100%; -webkit-appearance: none; background: #393e46; height: 6px; border-radius: 3px; outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #ff5722; cursor: pointer;
+        }
+        #texto-estado {
+            background: #222831; padding: 12px; border-radius: 6px;
+            border-left: 4px solid #ff5722; font-size: 0.8rem; line-height: 1.4; color: #eceff1;
+        }
+        
+        #contenedor-progreso {
+            width: 100%; background: #222; height: 6px; border-radius: 3px; display: none; overflow: hidden;
+        }
+        #barra-progreso {
+            width: 0%; height: 100%; background: #4caf50; transition: width 0.1s ease;
+        }
+
+        #contenedor-visores {
+            margin-left: 340px; width: calc(100vw - 340px); height: 100vh;
+            display: flex; position: relative; overflow: hidden;
+        }
+        .pantalla-3d {
+            height: 100vh; position: relative; box-sizing: border-box;
+        }
+        #visor-general { width: 50%; } 
+        #visor-individual { width: 50%; }
+
+        #barra-separadora {
+            width: 8px; height: 100vh; background: #222; cursor: ew-resize;
+            position: relative; z-index: 15; border-left: 1px solid #333; border-right: 1px solid #333;
+            flex-shrink: 0; transition: background 0.1s;
+        }
+        #barra-separadora:hover, #barra-separadora.arrastrando { background: #ff5722; }
+
+        .etiqueta-pantalla {
+            position: absolute; top: 15px; left: 15px; background: rgba(0,0,0,0.8);
+            padding: 6px 12px; border-radius: 4px; font-size: 0.8rem; font-weight: bold;
+            color: #ff5722; border-left: 3px solid #ff5722; pointer-events: none; z-index: 5;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="panel-controles">
+        <h2>TENTE Multi-Step Studio</h2>
+        
+        <div class="seccion">
+            <label>PASO 1. Modelo a Replicar</label>
+            <label for="input-archivo" id="label-archivo" class="btn-cargar">SELECCIONAR MODELO (.OBJ/.STL)</label>
+            <input type="file" id="input-archivo" accept=".obj,.stl">
+        </div>
+
+        <div class="seccion">
+            <label>PASO 2. Base Gigante</label>
+            <label for="input-bloque2x2" id="label-bloque2x2" class="btn-cargar btn-pieza bloqueado">CARGAR: BLOQUE 2x2 (.OBJ)</label>
+            <input type="file" id="input-bloque2x2" accept=".obj" disabled>
+        </div>
+
+        <div class="seccion">
+            <label>PASO 3. Componente Base</label>
+            <label for="input-bloque1x1" id="label-bloque1x1" class="btn-cargar btn-pieza bloqueado">CARGAR: BLOQUE 1x1 (.OBJ)</label>
+            <input type="file" id="input-bloque1x1" accept=".obj" disabled>
+        </div>
+
+        <div class="seccion">
+            <label>PASO 4. Ajuste de Detalle</label>
+            <label for="input-placa1x1" id="label-placa1x1" class="btn-cargar btn-pieza bloqueado">CARGAR: PLACA 1x1 (.OBJ)</label>
+            <input type="file" id="input-placa1x1" accept=".obj" disabled>
+        </div>
+
+        <div class="seccion">
+            <label>PASO 5. Exportar Escena</label>
+            <button id="btn-exportar" class="btn-descargar bloqueado" disabled>DESCARGAR TENTE (.OBJ)</button>
+        </div>
+
+        <div class="seccion">
+            <label>Resolución de la Rejilla</label>
+            <input type="range" id="selector-resolucion" min="8" max="48" value="24" step="2">
+            <span id="val-resolucion" style="font-size:0.8rem; text-align:right; color:#ff5722;">24 bloques de ancho</span>
+        </div>
+
+        <div class="seccion">
+            <label>Controlador de Guías</label>
+            <input type="range" id="selector-capa" min="-1" max="0" value="-1" step="1">
+            <span id="val-capa" style="font-size:0.8rem; text-align:right; color:#aaa;">Modelo completo</span>
+        </div>
+
+        <div id="contenedor-progreso"><div id="barra-progreso"></div></div>
+        <div id="texto-estado">Estado: Esperando el modelo 3D (PASO 1) para iniciar la segmentación.</div>
+    </div>
+
+    <div id="contenedor-visores">
+        <div id="visor-general" class="pantalla-3d">
+            <div class="etiqueta-pantalla">PANTALLA IZQ: ENTORNO GENERAL REPLICADO</div>
+        </div>
+        
+        <div id="barra-separadora"></div>
+        
+        <div id="visor-individual" class="pantalla-3d">
+            <div class="etiqueta-pantalla" id="tag-capa-individual">PANTALLA DER: GUÍA CONSTRUCTIVA DE CAPA</div>
+        </div>
+    </div>
+
+    <script>
+        let escenaG, camaraG, renderG, controlesG; 
+        let escenaI, camaraI, renderI, controlesI; 
+        
+        let mallaGeometriaUsuario = null;
+        let colorModeloOriginal = new THREE.Color(0xcccccc); 
+        
+        let geometryBloque2x2 = null;
+        let geometryBloque1x1 = null;
+        let geometryPlaca1x1 = null;
+        
+        let mallaInstanciada2x2G = null;
+        let mallaInstanciada1x1G = null;
+        let mallaInstanciadaPlacasG = null;
+        
+        let mallaInstanciada2x2I = null;
+        let mallaInstanciada1x1I = null;
+        let mallaInstanciadaPlacasI = null;
+
+        let bloques2x2ParaColocar = [];
+        let bloques1x1ParaColocar = [];
+        let placasParaColocar = [];
+        
+        let datosCapasEstructura = {};
+        let piezasLogicasG = [];
+        let estaCalculando = false; 
+        let mapaGlobalSolidificado = null; 
+
+        const tamanoCeldaUnidad = 0.4; 
+        const proporcionAlturaTente = 1.2; 
+
+        function initializeEntornos3D() {
+            const conG = document.getElementById('visor-general');
+            escenaG = new THREE.Scene(); escenaG.background = new THREE.Color(0x121212);
+            camaraG = new THREE.PerspectiveCamera(45, conG.clientWidth / conG.clientHeight, 0.1, 1000);
+            camaraG.position.set(20, 20, 30);
+            renderG = new THREE.WebGLRenderer({ antialias: true });
+            renderG.setSize(conG.clientWidth, conG.clientHeight);
+            conG.appendChild(renderG.domElement);
+            controlesG = new THREE.OrbitControls(camaraG, renderG.domElement);
+            controlesG.enableDamping = true; controlesG.dampingFactor = 0.05;
+
+            const conI = document.getElementById('visor-individual');
+            escenaI = new THREE.Scene(); escenaI.background = new THREE.Color(0x161616); 
+            camaraI = new THREE.PerspectiveCamera(45, conI.clientWidth / conI.clientHeight, 0.1, 1000);
+            camaraI.position.set(20, 20, 30); 
+            renderI = new THREE.WebGLRenderer({ antialias: true });
+            renderI.setSize(conI.clientWidth, conI.clientHeight);
+            conI.appendChild(renderI.domElement);
+            controlesI = new THREE.OrbitControls(camaraI, renderI.domElement);
+            controlesI.enableDamping = true; controlesI.dampingFactor = 0.05;
+
+            [escenaG, escenaI].forEach(sc => {
+                sc.add(new THREE.AmbientLight(0xffffff, 0.65));
+                let f1 = new THREE.DirectionalLight(0xffffff, 0.6); f1.position.set(30, 50, 30); sc.add(f1);
+                let f2 = new THREE.DirectionalLight(0xff5722, 0.3); f2.position.set(-30, 30, -30); sc.add(f2);
+            });
+
+            configurarBarraSeparadoraArrestrable();
+            window.addEventListener('resize', onWindowResize, false);
+            
+            document.getElementById('btn-exportar').addEventListener('click', exportarAObjBlender);
+            
+            // Reparación del deslizador de resolución: Cambia el texto en pantalla y refresca el render
+            const selectorRes = document.getElementById('selector-resolucion');
+            selectorRes.addEventListener('input', function(e) {
+                document.getElementById('val-resolucion').innerText = e.target.value + " bloques de ancho";
+                if (mallaGeometriaUsuario) analizarVolumenYColorVoxel();
+            });
+
+            document.getElementById('input-bloque2x2').addEventListener('change', cargarBloque2x2Manual);
+            document.getElementById('input-bloque1x1').addEventListener('change', cargarBloque1x1Manual);
+            document.getElementById('input-placa1x1').addEventListener('change', cargarPlaca1x1Manual);
+
+            bucleRenderizado();
+        }
+
+        function configurarBarraSeparadoraArrestrable() {
+            const barra = document.getElementById('barra-separadora');
+            const contenedor = document.getElementById('contenedor-visores');
+            const panelIzquierdo = document.getElementById('visor-general');
+            const panelDerecho = document.getElementById('visor-individual');
+            let mouseArrastrando = false;
+
+            barra.addEventListener('mousedown', function(e) {
+                mouseArrastrando = true;
+                barra.classList.add('arrastrando');
+                controlesG.enabled = false; controlesI.enabled = false;
+            });
+
+            document.addEventListener('mouseup', function() {
+                if (mouseArrastrando) {
+                    mouseArrastrando = false;
+                    barra.classList.remove('arrastrando');
+                    controlesG.enabled = true; controlesI.enabled = true;
+                }
+            });
+
+            document.addEventListener('mousemove', function(e) {
+                if (!mouseArrastrando) return;
+                let contenedorRect = contenedor.getBoundingClientRect();
+                let xEnPixeles = e.clientX - contenedorRect.left;
+
+                let limiteMinimoPx = contenedorRect.width * 0.15;
+                let limiteMaximoPx = contenedorRect.width * 0.85;
+                if (xEnPixeles < limiteMinimoPx) xEnPixeles = limiteMinimoPx;
+                if (xEnPixeles > limiteMaximoPx) xEnPixeles = limiteMaximoPx;
+
+                let porcentajeIzq = (xEnPixeles / contenedorRect.width) * 100;
+                let porcentajeDer = 100 - porcentajeIzq;
+
+                panelIzquierdo.style.width = porcentajeIzq + '%';
+                panelDerecho.style.width = porcentajeDer + '%';
+                onWindowResize();
+            });
+        }
+
+        document.getElementById('input-archivo').addEventListener('change', function(e) {
+            const archivo = e.target.files[0]; if (!archivo) return;
+            const lector = new FileReader();
+            const extension = archivo.name.split('.').pop().toLowerCase();
+            document.getElementById('texto-estado').innerText = "Cargando archivo base...";
+
+            lector.onload = function (evento) {
+                if (mallaGeometriaUsuario) escenaG.remove(mallaGeometriaUsuario);
+                limpiarPiezasEscenea();
+                geometryBloque2x2 = null; geometryBloque1x1 = null; geometryPlaca1x1 = null;
+
+                if (extension === 'obj') {
+                    const objLoader = new THREE.OBJLoader();
+                    const objeto = objLoader.parse(evento.target.result);
+                    objeto.traverse(function (hijo) { 
+                        if (hijo.isMesh) {
+                            if(hijo.material && hijo.material.color) colorModeloOriginal.copy(hijo.material.color);
+                            configurarMallaLectura(hijo.geometry); 
+                        }
+                    });
+                } else if (extension === 'stl') {
+                    const stlLoader = new THREE.STLLoader();
+                    colorModeloOriginal.setHex(0xaaaaaa); 
+                    configurarMallaLectura(stlLoader.parse(evento.target.result));
+                }
+            };
+            if (extension === 'stl') lector.readAsArrayBuffer(archivo); else lector.readAsText(archivo);
+        });
+
+        function configurarMallaLectura(geometria) {
+            geometria.computeBoundingBox(); geometria.center();
+            const materialAuxiliar = new THREE.MeshStandardMaterial({ color: colorModeloOriginal, visible: false, side: THREE.DoubleSide });
+            mallaGeometriaUsuario = new THREE.Mesh(geometria, materialAuxiliar);
+            escenaG.add(mallaGeometriaUsuario);
+            
+            document.getElementById('label-archivo').innerText = "¡MODELO BASE OK!";
+            document.getElementById('label-archivo').style.backgroundColor = "#4caf50";
+            
+            // Desbloqueo total de la escalera descendente: El usuario puede pulsar cualquiera de los tres botones
+            document.getElementById('label-bloque2x2').classList.remove('bloqueado');
+            document.getElementById('input-bloque2x2').disabled = false;
+            document.getElementById('label-bloque1x1').classList.remove('bloqueado');
+            document.getElementById('input-bloque1x1').disabled = false;
+            document.getElementById('label-placa1x1').classList.remove('bloqueado');
+            document.getElementById('input-placa1x1').disabled = false;
+
+            document.getElementById('texto-estado').innerText = "¡Modelo base cargado! Selecciona tus archivos .obj de TENTE en el orden que prefieras.";
+        }
+
+        function cargarBloque2x2Manual(e) {
+            const file = e.target.files[0]; if (!file) return;
+            const lector = new FileReader();
+            lector.onload = function(evento) {
+                const objLoader = new THREE.OBJLoader();
+                const obj = objLoader.parse(evento.target.result);
+                obj.traverse(function(hijo) { if (hijo.isMesh) { geometryBloque2x2 = hijo.geometry; geometryBloque2x2.center(); } });
+                if (geometryBloque2x2) {
+                    document.getElementById('label-bloque2x2').innerText = "¡MOLDE 2x2 OK!";
+                    document.getElementById('label-bloque2x2').classList.add('listo');
+                    analizarVolumenYColorVoxel();
+                }
+            };
+            lector.readAsText(file);
+        }
+
+        function cargarBloque1x1Manual(e) {
+            const file = e.target.files[0]; if (!file) return;
+            const lector = new FileReader();
+            lector.onload = function(evento) {
+                const objLoader = new THREE.OBJLoader();
+                const obj = objLoader.parse(evento.target.result);
+                obj.traverse(function(hijo) { if (hijo.isMesh) { geometryBloque1x1 = hijo.geometry; geometryBloque1x1.center(); } });
+                if (geometryBloque1x1) {
+                    document.getElementById('label-bloque1x1').innerText = "¡MOLDE 1x1 OK!";
+                    document.getElementById('label-bloque1x1').classList.add('listo');
+                    analizarVolumenYColorVoxel();
+                }
+            };
+            lector.readAsText(file);
+        }
+
+        function cargarPlaca1x1Manual(e) {
+            const file = e.target.files[0]; if (!file) return;
+            const lector = new FileReader();
+            lector.onload = function(evento) {
+                const objLoader = new THREE.OBJLoader();
+                const obj = objLoader.parse(evento.target.result);
+                obj.traverse(function(hijo) { if (hijo.isMesh) { geometryPlaca1x1 = hijo.geometry; geometryPlaca1x1.center(); } });
+                if (geometryPlaca1x1) {
+                    document.getElementById('label-placa1x1').innerText = "¡MOLDE PLACA OK!";
+                    document.getElementById('label-placa1x1').classList.add('listo');
+                    analizarVolumenYColorVoxel();
+                }
+            };
+            lector.readAsText(file);
+        }
+
+        // MOTOR REESTRUCTURADO EN CASCADA LIBRE: Se adapta dinámicamente a las piezas presentes
+        function analizarVolumenYColorVoxel() {
+            if (estaCalculando) return; 
+            
+            // Limpieza visual de las mallas instanciadas
+            [mallaInstanciada2x2G, mallaInstanciada1x1G, mallaInstanciadaPlacasG, mallaInstanciada2x2I, mallaInstanciada1x1I, mallaInstanciadaPlacasI].forEach(m => {
+                if (m) { let sc = (m === mallaInstanciada2x2G || m === mallaInstanciada1x1G || m === mallaInstanciadaPlacasG) ? escenaG : escenaI; sc.remove(m); m.dispose(); }
+            });
+            mallaInstanciada2x2G = null; mallaInstanciada1x1G = null; mallaInstanciadaPlacasG = null;
+            mallaInstanciada2x2I = null; mallaInstanciada1x1I = null; mallaInstanciadaPlacasI = null;
+            datosCapasEstructura = {}; piezasLogicasG = [];
+
+            if (!mallaGeometriaUsuario) return;
+            // Necesitamos al menos un molde cargado para poder iniciar el proceso
+            if (!geometryBloque2x2 && !geometryBloque1x1 && !geometryPlaca1x1) return;
+
+            estaCalculando = true;
+            document.getElementById('contenedor-progreso').style.display = 'block';
+            document.getElementById('barra-progreso').style.width = '0%';
+
+            const resolucion = parseInt(document.getElementById('selector-resolucion').value);
+            const cajaModelo = new THREE.Box3().setFromObject(mallaGeometriaUsuario);
+            const tamanoModelo = new THREE.Vector3();
+            cajaModelo.getSize(tamanoModelo);
+
+            const tamañoMaximoEje = Math.max(tamanoModelo.x, tamanoModelo.y, tamanoModelo.z);
+            const pasoXZ = (tamañoMaximoEje / resolucion); 
+            const pasoYPlacaBase = (pasoXZ * proporcionAlturaTente) / 3; 
+            const factorEscalaVisual = pasoXZ / tamanoCeldaUnidad;
+
+            bloques2x2ParaColocar = [];
+            bloques1x1ParaColocar = [];
+            placasParaColocar = [];
+
+            const raycaster = new THREE.Raycaster();
+            const dirAbajo = new THREE.Vector3(0, -1, 0);
+            const origenY = cajaModelo.max.y + 5; 
+            const epsilonVertical = pasoYPlacaBase * 0.45;
+
+            let totalColumnasX = Math.ceil((cajaModelo.max.x - cajaModelo.min.x) / pasoXZ);
+            let totalColumnasZ = Math.ceil((cajaModelo.max.z - cajaModelo.min.z) / pasoXZ);
+            let totalCapasY = Math.ceil((cajaModelo.max.y - cajaModelo.min.y) / pasoYPlacaBase);
+
+            let matrizDeSolidificacion = [];
+            let matrizDeColores = []; 
+            
+            for (let cx = 0; cx <= totalColumnasX; cx++) {
+                matrizDeSolidificacion[cx] = [];
+                matrizDeColores[cx] = [];
+                for (let cz = 0; cz <= totalColumnasZ; cz++) {
+                    matrizDeSolidificacion[cx][cz] = [];
+                    matrizDeColores[cx][cz] = [];
+                    for (let cy = 0; cy <= totalCapasY; cy++) {
+                        matrizDeSolidificacion[cx][cz][cy] = false;
+                        matrizDeColores[cx][cz][cy] = new THREE.Color(0xcccccc);
+                    }
+                }
+            }
+
+            let cxActual = 0;
+
+            function procesarLoteColumnasX() {
+                if (!estaCalculando) return;
+
+                let limiteLote = Math.min(cxActual + 3, totalColumnasX);
+
+                for (; cxActual < limiteLote; cxActual++) {
+                    for (let cz = 0; cz < totalColumnasZ; cz++) {
+                        const centroX = cajaModelo.min.x + (cxActual * pasoXZ) + pasoXZ / 2;
+                        const centroZ = cajaModelo.min.z + (cz * pasoXZ) + pasoXZ / 2;
+
+                        raycaster.set(new THREE.Vector3(centroX, origenY, centroZ), dirAbajo);
+                        const impactos = raycaster.intersectObject(mallaGeometriaUsuario);
+                        if (impactos.length === 0) continue;
+
+                        let colorImpactoDetectado = colorModeloOriginal.clone();
+                        if(impactos[0].object && impactos[0].object.material && impactos[0].object.material.color) {
+                            colorImpactoDetectado.copy(impactos[0].object.material.color);
+                        }
+
+                        impactos.sort((a, b) => a.distance - b.distance);
+                        let intervalosSolidos = [];
+                        if (impactos.length % 2 === 0) {
+                            for (let i = 0; i < impactos.length; i += 2) intervalosSolidos.push({ min: impactos[i+1].point.y, max: impactos[i].point.y });
+                        } else {
+                            intervalosSolidos.push({ min: impactos[impactos.length - 1].point.y, max: impactos[0].point.y });
+                        }
+
+                        for (let cy = 0; cy <= totalCapasY; cy++) {
+                            const centroY = cajaModelo.min.y + (cy * pasoYPlacaBase) + pasoYPlacaBase / 2;
+                            let aprobado = false;
+                            for (let n = 0; n < intervalosSolidos.length; n++) {
+                                if (centroY >= (intervalosSolidos[n].min - epsilonVertical) && centroY <= (intervalosSolidos[n].max + epsilonVertical)) {
+                                    aprobado = true; break;
+                                }
+                            }
+                            matrizDeSolidificacion[cxActual][cz][cy] = aprobado;
+                            if (aprobado) {
+                                matrizDeColores[cxActual][cz][cy].copy(colorImpactoDetectado);
+                            }
+                        }
+                    }
+                }
+
+                let porc = Math.floor((cxActual / totalColumnasX) * 100);
+                document.getElementById('barra-progreso').style.width = porc + '%';
+                document.getElementById('texto-estado').innerText = `Analizando volumen geométrico... (${porc}%)`;
+
+                if (cxActual < totalColumnasX) {
+                    setTimeout(procesarLoteColumnasX, 1);
+                } else {
+                    mapaGlobalSolidificado = JSON.parse(JSON.stringify(matrizDeSolidificacion));
+                    finalizarEstructuraTente();
+                }
+            }
+
+            function finalizarEstructuraTente() {
+                // FASE A: Bloque 2x2x3 (Solo corre si se ha subido el bloque grande)
+                if (geometryBloque2x2) {
+                    for (let cy = 0; cy <= totalCapasY - 2; cy += 3) { 
+                        for (let cx = 0; cx < totalColumnasX - 1; cx += 2) { 
+                            for (let cz = 0; cz < totalColumnasZ - 1; cz += 2) { 
+                                
+                                let cabeBloque2x2 = true;
+                                let colorAcumulado = new THREE.Color(0,0,0);
+                                let conteoBloquesCapa = 0;
+
+                                for (let dx = 0; dx < 2; dx++) {
+                                    for (let dz = 0; dz < 2; dz++) {
+                                        for (let dy = 0; dy < 3; dy++) {
+                                            if (matrizDeSolidificacion[cx + dx][cz + dz][cy + dy] !== true) {
+                                                cabeBloque2x2 = false; break;
+                                            }
+                                            colorAcumulado.add(matrizDeColores[cx + dx][cz + dz][cy + dy]);
+                                            conteoBloquesCapa++;
+                                        }
+                                        if (!cabeBloque2x2) break;
+                                    }
+                                    if (!cabeBloque2x2) break;
+                                }
+
+                                if (cabeBloque2x2) {
+                                    const centroX = cajaModelo.min.x + (cx * pasoXZ) + pasoXZ;
+                                    const centroZ = cajaModelo.min.z + (cz * pasoXZ) + pasoXZ;
+                                    const centroY = cajaModelo.min.y + (cy * pasoYPlacaBase) + (pasoYPlacaBase * 3) / 2;
+                                    
+                                    colorAcumulado.multiplyScalar(1 / conteoBloquesCapa);
+
+                                    bloques2x2ParaColocar.push({ x: centroX, y: centroY, z: centroZ, capa: cy, scale: factorEscalaVisual, color: colorAcumulado.clone(), gridX: cx, gridZ: cz });
+
+                                    if (!datosCapasEstructura[cy]) datosCapasEstructura[cy] = [];
+                                    datosCapasEstructura[cy].push({ tipo: 'bloque2x2', x: centroX, y: centroY, z: centroZ, color: colorAcumulado.clone(), gridX: cx, gridZ: cz });
+
+                                    for (let dx = 0; dx < 2; dx++) {
+                                        for (let dz = 0; dz < 2; dz++) {
+                                            for (let dy = 0; dy < 3; dy++) {
+                                                matrizDeSolidificacion[cx + dx][cz + dz][cy + dy] = false;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // FASE B: Bloque 1x1x3 (Se ejecuta con el sobrante o asume todo si te saltaste el paso anterior)
+                if (geometryBloque1x1) {
+                    for (let cx = 0; cx < totalColumnasX; cx++) {
+                        for (let cz = 0; cz < totalColumnasZ; cz++) {
+                            let cy = 0;
+                            while (cy <= totalCapasY - 2) {
+                                if (matrizDeSolidificacion[cx][cz][cy] === true && 
+                                    matrizDeSolidificacion[cx][cz][cy + 1] === true && 
+                                    matrizDeSolidificacion[cx][cz][cy + 2] === true) {
+                                    
+                                    const centroX = cajaModelo.min.x + (cx * pasoXZ) + pasoXZ / 2;
+                                    const centroZ = cajaModelo.min.z + (cz * pasoXZ) + pasoXZ / 2;
+                                    const centroY = cajaModelo.min.y + (cy * pasoYPlacaBase) + (pasoYPlacaBase * 3) / 2;
+
+                                    let colorAcumulado = new THREE.Color()
+                                        .add(matrizDeColores[cx][cz][cy])
+                                        .add(matrizDeColores[cx][cz][cy+1])
+                                        .add(matrizDeColores[cx][cz][cy+2])
+                                        .multiplyScalar(1/3);
+
+                                    bloques1x1ParaColocar.push({ x: centroX, y: centroY, z: centroZ, capa: cy, scale: factorEscalaVisual, color: colorAcumulado.clone(), gridX: cx, gridZ: cz });
+
+                                    if (!datosCapasEstructura[cy]) datosCapasEstructura[cy] = [];
+                                    datosCapasEstructura[cy].push({ tipo: 'bloque1x1', x: centroX, y: centroY, z: centroZ, color: colorAcumulado.clone(), gridX: cx, gridZ: cz });
+
+                                    matrizDeSolidificacion[cx][cz][cy] = false;
+                                    matrizDeSolidificacion[cx][cz][cy + 1] = false;
+                                    matrizDeSolidificacion[cx][cz][cy + 2] = false;
+                                    
+                                    cy += 3; 
+                                } else {
+                                    cy += 1; 
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // FASE C: Placas 1x1x1 (Asume todo si solo cargas esta pieza pequeña)
+                if (geometryPlaca1x1) {
+                    for (let cy = 0; cy <= totalCapasY; cy++) {
+                        for (let cx = 0; cx < totalColumnasX; cx++) {
+                            for (let cz = 0; cz < totalColumnasZ; cz++) {
+                                if (matrizDeSolidificacion[cx][cz][cy] === true) {
+                                    const centroX = cajaModelo.min.x + (cx * pasoXZ) + pasoXZ / 2;
+                                    const centroZ = cajaModelo.min.z + (cz * pasoXZ) + pasoXZ / 2;
+                                    const centroY = cajaModelo.min.y + (cy * pasoYPlacaBase) + pasoYPlacaBase / 2;
+
+                                    let colorUnico = matrizDeColores[cx][cz][cy].clone();
+
+                                    placasParaColocar.push({ x: centroX, y: centroY, z: centroZ, capa: cy, scale: factorEscalaVisual, color: colorUnico, gridX: cx, gridZ: cz });
+
+                                    if (!datosCapasEstructura[cy]) datosCapasEstructura[cy] = [];
+                                    datosCapasEstructura[cy].push({ tipo: 'placa1x1', x: centroX, y: centroY, z: centroZ, color: colorUnico, gridX: cx, gridZ: cz });
+                                    
+                                    matrizDeSolidificacion[cx][cz][cy] = false;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                const materialMaestro = new THREE.MeshStandardMaterial({ roughness: 0.2, metalness: 0.05 });
+                const dummy = new THREE.Object3D();
+
+                if (bloques2x2ParaColocar.length > 0 && geometryBloque2x2) {
+                    mallaInstanciada2x2G = new THREE.InstancedMesh(geometryBloque2x2, materialMaestro, bloques2x2ParaColocar.length);
+                    bloques2x2ParaColocar.forEach((b, i) => {
+                        dummy.position.set(b.x, b.y, b.z); dummy.scale.set(b.scale, b.scale, b.scale); dummy.updateMatrix();
+                        mallaInstanciada2x2G.setMatrixAt(i, dummy.matrix);
+                        mallaInstanciada2x2G.setColorAt(i, b.color);
+                        piezasLogicasG.push({ tipo: 'bloque2x2', idInstancia: i, colorOriginal: b.color.clone(), capa: b.capa });
+                    });
+                    mallaInstanciada2x2G.instanceMatrix.needsUpdate = true; escenaG.add(mallaInstanciada2x2G);
+                }
+
+                if (bloques1x1ParaColocar.length > 0 && geometryBloque1x1) {
+                    mallaInstanciada1x1G = new THREE.InstancedMesh(geometryBloque1x1, materialMaestro, bloques1x1ParaColocar.length);
+                    bloques1x1ParaColocar.forEach((b, i) => {
+                        dummy.position.set(b.x, b.y, b.z); dummy.scale.set(b.scale, b.scale, b.scale); dummy.updateMatrix();
+                        mallaInstanciada1x1G.setMatrixAt(i, dummy.matrix);
+                        mallaInstanciada1x1G.setColorAt(i, b.color);
+                        piezasLogicasG.push({ tipo: 'bloque1x1', idInstancia: i, colorOriginal: b.color.clone(), capa: b.capa });
+                    });
+                    mallaInstanciada1x1G.instanceMatrix.needsUpdate = true; escenaG.add(mallaInstanciada1x1G);
+                }
+
+                if (placasParaColocar.length > 0 && geometryPlaca1x1) {
+                    mallaInstanciadaPlacasG = new THREE.InstancedMesh(geometryPlaca1x1, materialMaestro, placasParaColocar.length);
+                    placasParaColocar.forEach((p, i) => {
+                        dummy.position.set(p.x, p.y, p.z); dummy.scale.set(p.scale, p.scale, p.scale); dummy.updateMatrix();
+                        mallaInstanciadaPlacasG.setMatrixAt(i, dummy.matrix);
+                        mallaInstanciadaPlacasG.setColorAt(i, p.color);
+                        piezasLogicasG.push({ tipo: 'placa1x1', idInstancia: i, colorOriginal: p.color.clone(), capa: p.capa });
+                    });
+                    mallaInstanciadaPlacasG.instanceMatrix.needsUpdate = true; escenaG.add(mallaInstanciadaPlacasG);
+                }
+
+                // DESBLOQUEO INMEDIATO DE DESCARGA: Si hay al menos una pieza en el mapa, se habilita la exportación
+                const totalPiezasCalculadas = bloques2x2ParaColocar.length + bloques1x1ParaColocar.length + placasParaColocar.length;
+                const btnExp = document.getElementById('btn-exportar');
+                
+                if (totalPiezasCalculadas > 0) {
+                    btnExp.classList.remove('bloqueado'); 
+                    btnExp.disabled = false;
+                    document.getElementById('texto-estado').innerHTML = `<b>Estructura renderizada:</b> Calculadas un total de <b>${totalPiezasCalculadas}</b> piezas de TENTE. Ya puedes descargar el resultado actual.`;
+                } else {
+                    document.getElementById('texto-estado').innerHTML = `<b>Aviso:</b> No se han generado piezas. Ajusta la resolución del slider o escala tu objeto base.`;
+                }
+
+                const selectorCapas = document.getElementById('selector-capa');
+                let capasExistentes = Object.keys(datosCapasEstructura).map(Number);
+                selectorCapas.max = capasExistentes.length > 0 ? Math.max(...capasExistentes) : 0;
+                selectorCapas.value = "-1";
+                document.getElementById('val-capa').innerText = "Modelo completo";
+                document.getElementById('tag-capa-individual').innerText = "PANTALLA DER: MODO DE ESPERA DE CAPA";
+                
+                document.getElementById('contenedor-progreso').style.display = 'none';
+                estaCalculando = false;
+            }
+
+            procesarLoteColumnasX();
+        }
+
+        document.getElementById('selector-capa').addEventListener('input', function(e) {
+            const capaActiva = parseInt(e.target.value);
+            
+            if (mallaInstanciada2x2G || mallaInstanciada1x1G || mallaInstanciadaPlacasG) {
+                let colorAtenuado = new THREE.Color();
+                piezasLogicasG.forEach(pieza => {
+                    let mallaDestinoG = null;
+                    if (pieza.tipo === 'bloque2x2') mallaDestinoG = mallaInstanciada2x2G;
+                    if (pieza.tipo === 'bloque1x1') mallaDestinoG = mallaInstanciada1x1G;
+                    if (pieza.tipo === 'placa1x1')  mallaDestinoG = mallaInstanciadaPlacasG;
+                    if (!mallaDestinoG) return;
+
+                    if (capaActiva === -1) {
+                        mallaDestinoG.setColorAt(pieza.idInstancia, pieza.colorOriginal);
+                    } else if (pieza.capa === capaActiva || (pieza.tipo !== 'placa1x1' && capaActiva >= pieza.capa && capaActiva <= pieza.capa + 2)) {
+                        mallaDestinoG.setColorAt(pieza.idInstancia, pieza.colorOriginal);
+                    } else {
+                        colorAtenuado.copy(pieza.colorOriginal).multiplyScalar(0.30);
+                        mallaDestinoG.setColorAt(pieza.idInstancia, colorAtenuado);
+                    }
+                });
+                [mallaInstanciada2x2G, mallaInstanciada1x1G, mallaInstanciadaPlacasG].forEach(m => {
+                    if (m && m.instanceColor) m.instanceColor.needsUpdate = true;
+                });
+            }
+
+            if (mallaInstanciada2x2I) { escenaI.remove(mallaInstanciada2x2I); mallaInstanciada2x2I.dispose(); mallaInstanciada2x2I = null; }
+            if (mallaInstanciada1x1I) { escenaI.remove(mallaInstanciada1x1I); mallaInstanciada1x1I.dispose(); mallaInstanciada1x1I = null; }
+            if (mallaInstanciadaPlacasI) { escenaI.remove(mallaInstanciadaPlacasI); mallaInstanciadaPlacasI.dispose(); mallaInstanciadaPlacasI = null; }
+
+            if (capaActiva === -1) {
+                document.getElementById('val-capa').innerText = "Modelo completo";
+                document.getElementById('tag-capa-individual').innerText = "PANTALLA DER: MODO DE ESPERA DE CAPA";
+                return;
+            }
+
+            document.getElementById('val-capa').innerText = "Visualizando Capa " + capaActiva;
+            document.getElementById('tag-capa-individual').innerText = "CAPA " + capaActiva + " (NARANJA) + REFUERZO INFERIOR ACUMULADO";
+
+            let piezasParaDerecha = [];
+            Object.keys(datosCapasEstructura).forEach(capaY => {
+                let capaNum = Number(capaY);
+                if (capaNum <= capaActiva) {
+                    datosCapasEstructura[capaY].forEach(p => {
+                        piezasParaDerecha.push({ tipo: p.tipo, x: p.x, y: p.y, z: p.z, capaDeLaPieza: p.capa || capaNum, color: p.color });
+                    });
+                }
+            });
+
+            if (piezasParaDerecha.length === 0) return;
+
+            let f2x2 = piezasParaDerecha.filter(p => p.tipo === 'bloque2x2');
+            let f1x1 = piezasParaDerecha.filter(p => p.tipo === 'bloque1x1');
+            let fPlacas = piezasParaDerecha.filter(p => p.tipo === 'placa1x1');
+
+            const materialMaestro = new THREE.MeshStandardMaterial({ roughness: 0.2, metalness: 0.05 });
+            const dummy = new THREE.Object3D();
+            const colorNaranjaTente = new THREE.Color(0xff5722);
+
+            const resolucion = parseInt(document.getElementById('selector-resolucion').value);
+            const cajaModelo = new THREE.Box3().setFromObject(mallaGeometriaUsuario);
+            const tamanoModelo = new THREE.Vector3(); cajaModelo.getSize(tamanoModelo);
+            const tamañoMaximoEje = Math.max(tamanoModelo.x, tamanoModelo.y, tamanoModelo.z);
+            const pasoXZ = (tamañoMaximoEje / resolucion);
+            const factorEscalaVisual = pasoXZ / tamanoCeldaUnidad;
+
+            if (f2x2.length > 0 && geometryBloque2x2) {
+                mallaInstanciada2x2I = new THREE.InstancedMesh(geometryBloque2x2, materialMaestro, f2x2.length);
+                f2x2.forEach((b, i) => {
+                    dummy.position.set(b.x, b.y, b.z); dummy.scale.set(factorEscalaVisual, factorEscalaVisual, factorEscalaVisual); dummy.updateMatrix();
+                    mallaInstanciada2x2I.setMatrixAt(i, dummy.matrix);
+                    if (b.capaDeLaPieza === capaActiva) mallaInstanciada2x2I.setColorAt(i, colorNaranjaTente);
+                    else mallaInstanciada2x2I.setColorAt(i, b.color);
+                });
+                mallaInstanciada2x2I.instanceMatrix.needsUpdate = true; escenaI.add(mallaInstanciada2x2I);
+            }
+
+            if (f1x1.length > 0 && geometryBloque1x1) {
+                mallaInstanciada1x1I = new THREE.InstancedMesh(geometryBloque1x1, materialMaestro, f1x1.length);
+                f1x1.forEach((b, i) => {
+                    dummy.position.set(b.x, b.y, b.z); dummy.scale.set(factorEscalaVisual, factorEscalaVisual, factorEscalaVisual); dummy.updateMatrix();
+                    mallaInstanciada1x1I.setMatrixAt(i, dummy.matrix);
+                    if (b.capaDeLaPieza === capaActiva) mallaInstanciada1x1I.setColorAt(i, colorNaranjaTente);
+                    else mallaInstanciada1x1I.setColorAt(i, b.color);
+                });
+                mallaInstanciada1x1I.instanceMatrix.needsUpdate = true; escenaI.add(mallaInstanciada1x1I);
+            }
+
+            if (fPlacas.length > 0 && geometryPlaca1x1) {
+                mallaInstanciadaPlacasI = new THREE.InstancedMesh(geometryPlaca1x1, materialMaestro, fPlacas.length);
+                fPlacas.forEach((p, i) => {
+                    dummy.position.set(p.x, p.y, p.z); dummy.scale.set(factorEscalaVisual, factorEscalaVisual, factorEscalaVisual); dummy.updateMatrix();
+                    mallaInstanciadaPlacasI.setMatrixAt(i, dummy.matrix);
+                    if (p.capaDeLaPieza === capaActiva) mallaInstanciadaPlacasI.setColorAt(i, colorNaranjaTente);
+                    else mallaInstanciadaPlacasI.setColorAt(i, p.color);
+                });
+                mallaInstanciadaPlacasI.instanceMatrix.needsUpdate = true; escenaI.add(mallaInstanciadaPlacasI);
+            }
+        });
+
+        // FILTRO DE OCLUSIÓN ASÍNCRONO SEGURO: Puga las piezas invisibles internas al descargar
+        function exportarAObjBlender() {
+            if (estaCalculando) return;
+            
+            const totalPiezasIniciales = bloques2x2ParaColocar.length + bloques1x1ParaColocar.length + placasParaColocar.length;
+            if (totalPiezasIniciales === 0) {
+                alert("No hay piezas de TENTE calculadas para exportar.");
+                return;
+            }
+
+            estaCalculando = true;
+            document.getElementById('contenedor-progreso').style.display = 'block';
+            document.getElementById('barra-progreso').style.width = '0%';
+            document.getElementById('texto-estado').innerText = "Filtrando piezas ocultas internas del modelo...";
+
+            function celdaEsSolida(x, z, y) {
+                if (!mapaGlobalSolidificado) return false;
+                if (x < 0 || x >= mapaGlobalSolidificado.length) return false;
+                if (z < 0 || z >= mapaGlobalSolidificado[x].length) return false;
+                if (y < 0 || y >= mapaGlobalSolidificado[x][z].length) return false;
+                return mapaGlobalSolidificado[x][z][y] === true;
+            }
+
+            function piezaEstaCompletamenteOculta(pieza, tipo) {
+                let cx = pieza.gridX;
+                let cz = pieza.gridZ;
+                let cy = pieza.capa;
+
+                if (tipo === 'bloque1x1' || tipo === 'placa1x1') {
+                    let alto = (tipo === 'bloque1x1') ? 3 : 1;
+                    for (let dy = 0; dy < alto; dy++) {
+                        if (!celdaEsSolida(cx - 1, cz, cy + dy)) return false; 
+                        if (!celdaEsSolida(cx + 1, cz, cy + dy)) return false; 
+                        if (!celdaEsSolida(cx, cz - 1, cy + dy)) return false; 
+                        if (!celdaEsSolida(cx, cz + 1, cy + dy)) return false; 
+                    }
+                    if (!celdaEsSolida(cx, cz, cy - 1)) return false; 
+                    if (!celdaEsSolida(cx, cz, cy + alto)) return false; 
+                    return true; 
+                } 
+                else if (tipo === 'bloque2x2') {
+                    for (let dy = 0; dy < 3; dy++) {
+                        if (!celdaEsSolida(cx - 1, cz, cy + dy) || !celdaEsSolida(cx - 1, cz + 1, cy + dy)) return false;
+                        if (!celdaEsSolida(cx + 2, cz, cy + dy) || !celdaEsSolida(cx + 2, cz + 1, cy + dy)) return false;
+                        if (!celdaEsSolida(cx, cz - 1, cy + dy) || !celdaEsSolida(cx + 1, cz - 1, cy + dy)) return false;
+                        if (!celdaEsSolida(cx, cz + 2, cy + dy) || !celdaEsSolida(cx + 1, cz + 2, cy + dy)) return false;
+                    }
+                    for (let dx = 0; dx < 2; dx++) {
+                        for (let dz = 0; dz < 2; dz++) {
+                            if (!celdaEsSolida(cx + dx, cz + dz, cy - 1)) return false;
+                            if (!celdaEsSolida(cx + dx, cz + dz, cy + 3)) return false;
+                        }
+                    }
+                    return true;
+                }
+                return false;
+            }
+
+            let colaDeTrabajo = [];
+            
+            if(geometryBloque2x2) bloques2x2ParaColocar.forEach(p => { if (!piezaEstaCompletamenteOculta(p, 'bloque2x2')) colaDeTrabajo.push({ pieza: p, molde: geometryBloque2x2 }); });
+            if(geometryBloque1x1) bloques1x1ParaColocar.forEach(p => { if (!piezaEstaCompletamenteOculta(p, 'bloque1x1')) colaDeTrabajo.push({ pieza: p, molde: geometryBloque1x1 }); });
+            if(geometryPlaca1x1) placasParaColocar.forEach(p => {     if (!piezaEstaCompletamenteOculta(p, 'placa1x1'))  colaDeTrabajo.push({ pieza: p, molde: geometryPlaca1x1 }); });
+
+            const piezasOmitidas = totalPiezasIniciales - colaDeTrabajo.length;
+
+            let partesObj = [];
+            partesObj.push(`# TENTE Model Export (Voxelizador Cascable)\n# Componentes en escena: ${totalPiezasIniciales} (Exportados: ${colaDeTrabajo.length}, Ocultos omitidos: ${piezasOmitidas})\n`);
+            
+            let indiceVerticeGlobal = 1;
+            let indiceColaActual = 0;
+            const tamanoLoteExportacion = 80; 
+
+            const dummy = new THREE.Object3D();
+            const vTemp = new THREE.Vector3();
+            const nTemp = new THREE.Vector3();
+
+            function procesarLoteExportacion() {
+                let limiteLote = Math.min(indiceColaActual + tamanoLoteExportacion, colaDeTrabajo.length);
+
+                for (; indiceColaActual < limiteLote; indiceColaActual++) {
+                    let elemento = colaDeTrabajo[indiceColaActual];
+                    let pieza = elemento.pieza;
+                    let geometriaMolde = elemento.molde;
+
+                    if (!geometriaMolde) continue;
+
+                    const attrPos = geometriaMolde.attributes.position;
+                    const attrNorm = geometriaMolde.attributes.normal;
+                    const index = geometriaMolde.index;
+
+                    partesObj.push(`g pieza_${pieza.capa}_${pieza.x.toFixed(2)}\n`);
+
+                    dummy.position.set(pieza.x, pieza.y, pieza.z);
+                    dummy.scale.set(pieza.scale, pieza.scale, pieza.scale);
+                    dummy.updateMatrix();
+                    const mat = dummy.matrix;
+
+                    for (let i = 0; i < attrPos.count; i++) {
+                        vTemp.fromBufferAttribute(attrPos, i);
+                        vTemp.applyMatrix4(mat);
+                        partesObj.push(`v ${vTemp.x.toFixed(4)} ${vTemp.y.toFixed(4)} ${vTemp.z.toFixed(4)} ${pieza.color.r.toFixed(3)} ${pieza.color.g.toFixed(3)} ${pieza.color.b.toFixed(3)}\n`);
+                    }
+
+                    if (attrNorm) {
+                        const matrizNormal = new THREE.Matrix3().getNormalMatrix(mat);
+                        for (let i = 0; i < attrNorm.count; i++) {
+                            nTemp.fromBufferAttribute(attrNorm, i);
+                            nTemp.applyMatrix3(matrizNormal).normalize();
+                            partesObj.push(`vn ${nTemp.x.toFixed(4)} ${nTemp.y.toFixed(4)} ${nTemp.z.toFixed(4)}\n`);
+                        }
+                    }
+
+                    if (index) {
+                        for (let i = 0; i < index.count; i += 3) {
+                            let ia = index.getX(i) + indiceVerticeGlobal;
+                            let ib = index.getX(i + 1) + indiceVerticeGlobal;
+                            let ic = index.getX(i + 2) + indiceVerticeGlobal;
+                            partesObj.push(`f ${ia}//${ia} ${ib}//${ib} ${ic}//${ic}\n`);
+                        }
+                    } else {
+                        for (let i = 0; i < attrPos.count; i += 3) {
+                            let ia = i + indiceVerticeGlobal;
+                            let ib = i + 1 + indiceVerticeGlobal;
+                            let ic = i + 2 + indiceVerticeGlobal;
+                            partesObj.push(`f ${ia}//${ia} ${ib}//${ib} ${ic}//${ic}\n`);
+                        }
+                    }
+
+                    indiceVerticeGlobal += attrPos.count;
+                }
+
+                let porc = Math.floor((indiceColaActual / colaDeTrabajo.length) * 100);
+                document.getElementById('barra-progreso').style.width = porc + '%';
+                document.getElementById('texto-estado').innerText = `Exportando caparazón exterior... ${porc}% (${indiceColaActual}/${colaDeTrabajo.length})`;
+
+                if (indiceColaActual < colaDeTrabajo.length) {
+                    setTimeout(procesarLoteExportacion, 1);
+                } else {
+                    document.getElementById('texto-estado').innerText = "Compilando archivo OBJ final optimizado...";
+                    
+                    setTimeout(() => {
+                        const blob = new Blob(partesObj, { type: 'text/plain' });
+                        partesObj = []; 
+                        colaDeTrabajo = [];
+
+                        const linkDescarga = document.createElement('a');
+                        linkDescarga.href = URL.createObjectURL(blob);
+                        linkDescarga.download = 'modelo_tente_voxelizado.obj';
+                        linkDescarga.click();
+
+                        setTimeout(() => URL.revokeObjectURL(linkDescarga.href), 1000);
+
+                        document.getElementById('texto-estado').innerHTML = `<b>¡Exportado con éxito!</b> Purgadas <b>${piezasOmitidas}</b> piezas internas invisibles. El archivo es ultraligero.`;
+                        document.getElementById('contenedor-progreso').style.display = 'none';
+                        estaCalculando = false;
+                    }, 50);
+                }
+            }
+
+            procesarLoteExportacion();
+        }
+
+        function limpiarPiezasEscenea() {
+            estaCalculando = false; 
+            [mallaInstanciada2x2G, mallaInstanciada1x1G, mallaInstanciadaPlacasG, mallaInstanciada2x2I, mallaInstanciada1x1I, mallaInstanciadaPlacasI].forEach(m => {
+                if (m) { let sc = (m === mallaInstanciada2x2G || m === mallaInstanciada1x1G || m === mallaInstanciadaPlacasG) ? escenaG : escenaI; sc.remove(m); m.dispose(); }
+            });
+            mallaInstanciada2x2G = null; mallaInstanciada1x1G = null; mallaInstanciadaPlacasG = null;
+            mallaInstanciada2x2I = null; mallaInstanciada1x1I = null; mallaInstanciadaPlacasI = null;
+            datosCapasEstructura = {}; piezasLogicasG = []; mapaGlobalSolidificado = null;
+            
+            document.getElementById('btn-exportar').classList.add('bloqueado');
+            document.getElementById('btn-exportar').disabled = true;
+            document.getElementById('contenedor-progreso').style.display = 'none';
+        }
+
+        function bucleRenderizado() {
+            requestAnimationFrame(bucleRenderizado);
+            controlesG.update(); controlesI.update();
+            renderG.render(escenaG, camaraG); renderI.render(escenaI, camaraI);
+        }
+
+        function onWindowResize() {
+            const conG = document.getElementById('visor-general');
+            if(conG && camaraG) { camaraG.aspect = conG.clientWidth / conG.clientHeight; camaraG.updateProjectionMatrix(); renderG.setSize(conG.clientWidth, conG.clientHeight); }
+
+            const conI = document.getElementById('visor-individual');
+            if(conI && camaraI) { camaraI.aspect = conI.clientWidth / conI.clientHeight; camaraI.updateProjectionMatrix(); renderI.setSize(conI.clientWidth, conI.clientHeight); }
+        }
+
+        window.onload = initializeEntornos3D;
+    </script>
+</body>
+</html>
